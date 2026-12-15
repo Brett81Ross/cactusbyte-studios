@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {initializeApp} from 'firebase-admin/app';
+import {getFirestore} from 'firebase-admin/firestore';
+import {invoke} from '../tools/idea-scheduler/worker.mjs';
+import {combinedProvider,reactivate,setEmergency} from '../src/lib/idea-provider.mjs';
+assert.equal(process.env.FIRESTORE_EMULATOR_HOST,'127.0.0.1:8187');
+for(const key of Object.keys(process.env))if(key.startsWith('IDEA_FORGE_'))delete process.env[key];
+registerHooks({resolve(s,c,next){return next(s.endsWith('/firebase-admin')?s+'.ts':s,c)}});
+const db=getFirestore(initializeApp({projectId:'demo-connection18'}));
+const {GET}=await import('../src/app/api/idea-forge/scheduler/route.ts');
+const key=crypto.randomUUID(),client={IDEA_FORGE_SCHEDULER_ENABLED:'true',CRON_SECRET:key};
+const jobs=db.collection('ideaForgeJobs');
+let calls=0,status=429,summary;
+globalThis.fetch=async(url,opts)=>{
+ assert.equal(new URL(url).hostname,'generativelanguage.googleapis.com');
+ assert.equal(opts.headers['x-goog-api-key'],'synthetic');
+ assert.equal(opts.method,'POST');calls++;
+ return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({ideas:[{title:'Garden',problem:'Timing',audience:'Growers'}]})}]}}]},{status});
+};
+const transport=async(url,opts)=>{const res=await GET(new Request(url,opts));summary=await res.clone().json();return res};
+const run=()=>invoke(client,transport);
+try{
+ await assert.rejects(run(),/unavailable/);
+ Object.assign(process.env,client);
+ await assert.rejects(invoke({...client,CRON_SECRET:crypto.randomUUID()},transport),/unavailable/);
+ assert.equal((await jobs.get()).size,0);console.log('PASS disabled and unauthorized requests create no jobs');
+ await run(); assert.equal(summary.blocked,1);assert.equal(calls,0);console.log('PASS unconfigured provider blocks before transport');
+ const provider=combinedProvider();
+ Object.assign(process.env,{IDEA_FORGE_HOSTED_ENABLED:'true',IDEA_FORGE_GEMINI_KEY:'synthetic'});
+ assert.equal(await reactivate(db,provider),0);
+ process.env.IDEA_FORGE_UNPAID_PROJECT_CONFIRMED='true';
+ await setEmergency(db,true);assert.equal(await reactivate(db,provider),0);await setEmergency(db,false);
+ assert.equal(await reactivate(db,provider),1);await run();assert.equal(summary.blocked,1);assert.equal(calls,1);
+ console.log('PASS unpaid gate, emergency stop, simulated 429 and reactivation');
+ status=200;assert.equal(await reactivate(db,provider),1);await run();assert.equal(summary.completed,1);
+ await run();assert.equal(summary.claimed,0);assert.equal(calls,2);
+ const results=await jobs.get();assert.equal(results.size,1);
+ assert.equal(results.docs[0].data().result.ideas[0].title,'Garden');
+ console.log('PASS Worker to scheduler route to Firestore emulator to simulated Gemini and back. One saved job, no duplicate.');
+}finally{await db.terminate()}

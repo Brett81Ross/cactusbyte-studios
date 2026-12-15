@@ -2,8 +2,13 @@ import {cert,getApps,initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
 import {getFirestore} from "firebase-admin/firestore";
 
+import {firebaseIsolation} from "./firebase-isolation.mjs";
+
 function adminApp(){
- if(getApps().length)return getApps()[0];
+ const isolated=firebaseIsolation();
+ if(isolated){const existing=getApps().find(a=>a.name==="slb10526-isolated");return existing||initializeApp(isolated,"slb10526-isolated");}
+ const existing=getApps().find(a=>a.name==="[DEFAULT]");
+ if(existing)return existing;
  const projectId=(process.env.FIREBASE_ADMIN_PROJECT_ID||"cactusbyte-studios").trim();
  const clientEmail=(process.env.FIREBASE_ADMIN_CLIENT_EMAIL||"").trim();
  const privateKey=(process.env.FIREBASE_ADMIN_PRIVATE_KEY||"").replace(/\\n/g,"\n").trim();

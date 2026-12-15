@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {hostedProvider} from '../../src/lib/idea-hosted.mjs';import {combinedProvider} from '../../src/lib/idea-provider.mjs';
+const env={IDEA_FORGE_HOSTED_ENABLED:'true',IDEA_FORGE_UNPAID_PROJECT_CONFIRMED:'true',IDEA_FORGE_GEMINI_KEY:'fixture'};
+test('key alone cannot enable hosted',()=>assert.equal(hostedProvider({IDEA_FORGE_GEMINI_KEY:'fixture'}).available(),false));
+test('stop disables hosted',()=>assert.equal(hostedProvider({...env,IDEA_FORGE_EMERGENCY_STOP:'true'}).available(),false));
+test('quota blocks without paid fallback',async()=>assert.equal((await hostedProvider(env,async()=>new Response('',{status:429}),async()=>true).execute({kind:'discovery'})).state,'blocked-budget'));
+test('hosted discovery fixed endpoint and no private context',async()=>{const p=hostedProvider(env,async(u,o)=>{assert.equal(new URL(u).hostname,'generativelanguage.googleapis.com');assert.equal(o.redirect,'error');assert(!o.body.includes('PRIVATE'));return Response.json({candidates:[{content:{parts:[{text:JSON.stringify({ideas:[{title:'A',problem:'B',audience:'C'}]})}]}}]})},async()=>true);assert.equal((await p.execute({kind:'discovery',context:'PRIVATE'})).result.kind,'unverified-hypotheses')});
+test('invalid hosted output rejected',async()=>assert.rejects(hostedProvider(env,async()=>Response.json({}),async()=>true).execute({kind:'discovery'})));

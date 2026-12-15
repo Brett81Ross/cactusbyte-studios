@@ -119,7 +119,7 @@ test.describe("iPad desktop-style UA and touch",()=>{
   const webApps=page.getByRole("button",{name:"Web Apps"}).first();
   await expect(webApps).toBeVisible();
   await webApps.click();
-  await expect(page.getByRole("status")).toContainText("iPhone/iPad native distribution is not published yet");
+  await expect(page.getByRole("status").filter({hasText:"iPhone/iPad native distribution is not published yet"})).toContainText("iPhone/iPad native distribution is not published yet");
   await expect(page.getByRole("button",{name:"Download Android App"})).toHaveCount(0);
  });
 });

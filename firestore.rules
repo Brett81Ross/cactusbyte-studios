@@ -25,13 +25,17 @@ service cloud.firestore {
 
     match /ideas/{id} {
       allow read: if signedIn();
-      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
-      allow update: if staff() || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
+    match /ideaForgeSpecs/{id} { allow read, write: if false; }
+    match /ideaForgeTitles/{id} { allow read, write: if false; }
+    match /ideaForgeControl/{id} { allow read, write: if false; }
+    match /ideaForgeJobs/{id} { allow read, write: if false; }
+    match /ideaForgeQuota/{id} { allow read, write: if false; }
     match /ideaVotes/{id} {
-      allow read: if signedIn();
-      allow create, delete: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if false;
+      allow create, update, delete: if false;
     }
 
     match /chatChannels/{id} {
@@ -56,6 +60,12 @@ service cloud.firestore {
       allow read, update: if staff();
     }
 
+    match /nativeAccessGrants/{id} { allow read, write: if false; }
+
+    match /stripeSubscriptionState/{id} {
+      allow read, write: if false;
+    }
+
     match /entitlements/{id} {
       allow read: if signedIn() && (resource.data.userId == request.auth.uid || staff());
       allow write: if false;
@@ -64,6 +74,21 @@ service cloud.firestore {
     match /authEvents/{id} {
       allow read, write: if false;
     }
+
+    // SLB103: secure transport is server-only. No client may read/write messages or replay tombstones.
+    match /byteLinkUsers/{uid}/messages/{id} {
+      allow read, write: if false;
+    }
+    match /byteLinkReplay/{id} {
+      allow read, write: if false;
+    }
+
+    // SLB104: service credentials, grants, workflow records and replay ledgers are Admin-only.
+    match /byteLinkServiceKeys/{id} { allow read, write: if false; }
+    match /byteLinkServiceReplay/{id} { allow read, write: if false; }
+    match /byteLinkWorkflowGrants/{id} { allow read, write: if false; }
+    match /byteLinkWorkflowRate/{id} { allow read, write: if false; }
+    match /byteLinkWorkflows/{id} { allow read, write: if false; }
 
     match /byteLinkMessages/{id} {
       allow create: if signedIn() && request.resource.data.senderUserId == request.auth.uid;

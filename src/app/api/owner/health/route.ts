@@ -28,7 +28,7 @@ async function stripeHealth():Promise<HealthCheck>{
   await stripeServer().products.list({limit:1,active:true});
   const webhookConfigured=Boolean((process.env.STRIPE_WEBHOOK_SECRET||"").trim());
   return{id:"stripe",label:"Stripe",state:webhookConfigured?"ok":"warn",summary:webhookConfigured?"Stripe API is reachable and webhook verification is configured.":"Stripe API is reachable; webhook verification secret is not configured.",detail:"This verifies API connectivity/configuration only; it does not claim a recent webhook delivery."};
- }catch(error){return{id:"stripe",label:"Stripe",state:"error",summary:"Stripe API health probe failed.",detail:error instanceof Error?error.message:"Stripe health probe failed."}}
+ }catch(error){return{id:"stripe",label:"Stripe",state:"error",summary:"Stripe API health probe failed.",detail:"Stripe request failed; inspect private server diagnostics."}}
 }
 
 async function githubHealth():Promise<HealthCheck>{
@@ -39,7 +39,7 @@ async function githubHealth():Promise<HealthCheck>{
   if(!run)return{id:"github",label:"GitHub Actions",state:"warn",summary:"No main-branch Atomic QA run was returned."};
   const success=run.status==="completed"&&run.conclusion==="success";
   const pending=run.status!=="completed";
-  return{id:"github",label:"GitHub Actions",state:success?"ok":pending?"warn":"error",summary:success?"Latest main-branch Atomic QA passed.":pending?`Latest main-branch Atomic QA is ${run.status}.`:`Latest main-branch Atomic QA concluded ${run.conclusion||"without a conclusion"}.`,detail:[run.head_sha?`SHA ${run.head_sha.slice(0,12)}`:"",run.html_url||""].filter(Boolean).join(" · ")};
+  return{id:"github",label:"GitHub Actions (main branch)",state:"warn",summary:success?"Latest main-branch Atomic QA passed; serving release not attested.":pending?`Latest main-branch Atomic QA is ${run.status}; serving release not attested.`:`Latest main-branch Atomic QA concluded ${run.conclusion||"without a conclusion"}; serving release not attested.`,detail:[run.head_sha?`SHA ${run.head_sha}`:"",run.created_at?`Run created ${run.created_at}`:"",run.html_url||"","Historical branch evidence only; compare against the deployed artifact qualification separately."].filter(Boolean).join(" · ")};
  }catch(error){return{id:"github",label:"GitHub Actions",state:"unavailable",summary:"GitHub Actions health probe is unavailable.",detail:error instanceof Error?error.message:"GitHub health probe failed."}}
 }
 

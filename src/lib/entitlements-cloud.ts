@@ -1,4 +1,4 @@
-import {getSession,runQuery} from "./firebase-rest";
+import {getSession,getFreshSession} from "./firebase-rest";
 
 export type EntitlementRecord={
  id?:string;
@@ -13,23 +13,16 @@ export type EntitlementRecord={
  updatedAt?:string;
 };
 
-const ACTIVE_STATUSES=new Set(["active","trialing","granted","lifetime"]);
+import {accessIsActive} from "./billing-access";
+export function entitlementIsActive(record:EntitlementRecord){return accessIsActive(record);}
 
-export function entitlementIsActive(record:EntitlementRecord){
- if(record.active===false)return false;
- const status=(record.status||"").trim().toLowerCase();
- const active=record.active===true||ACTIVE_STATUSES.has(status);
- if(!active)return false;
- if(record.expiresAt){
-  const expiry=Date.parse(record.expiresAt);
-  if(Number.isFinite(expiry)&&expiry<=Date.now())return false;
- }
- return true;
-}
-
-export async function myEntitlements():Promise<EntitlementRecord[]>{
- const session=getSession();
- if(!session)return[];
- const rows=await runQuery("entitlements","userId",session.uid);
- return rows as EntitlementRecord[];
+export async function myEntitlements(expectedUid?:string):Promise<EntitlementRecord[]>{
+ const uid=expectedUid??getSession()?.uid;
+ if(!uid)return[];
+ const session=await getFreshSession();
+ if(!session||session.uid!==uid||getSession()?.uid!==uid)throw Error('Account changed.');
+ const response=await fetch('/api/entitlements',{headers:{Authorization:`Bearer ${session.idToken}`},cache:'no-store',signal:AbortSignal.timeout(10000)});
+ const data=await response.json();
+ if(!response.ok||getSession()?.uid!==uid||data.userId!==uid||!Array.isArray(data.entitlements)||data.entitlements.some((r:EntitlementRecord)=>!r||r.userId!==uid))throw Error('Entitlement verification unavailable.');
+ return data.entitlements;
 }

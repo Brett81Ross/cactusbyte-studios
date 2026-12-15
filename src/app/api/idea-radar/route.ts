@@ -1,3 +1,5 @@
+import {externalAllowed} from "../../../lib/idea-jobs.mjs";
+import {researchAllowed} from "../../../lib/idea-forge.mjs";
 import {FieldValue} from "firebase-admin/firestore";
 import {studioApps} from "../../../data/apps";
 import {adminDb} from "../../../lib/firebase-admin";
@@ -114,7 +116,10 @@ export async function POST(request:Request){
  const apiKey=(process.env.OPENAI_API_KEY||"").trim();
  if(!apiKey)return Response.json({ok:false,state:"configuration-required",reason:"Idea Radar needs OPENAI_API_KEY in Vercel before live AI web research can run."},{status:503,headers:{"Cache-Control":"no-store"}});
 
+ if(!externalAllowed()||!researchAllowed(process.env))return Response.json({ok:false,reason:"AI disabled: explicit budget configuration required."},{status:503});
  const db=adminDb();
+ const quota=db.collection("ideaForgeQuota").doc(new Date().toISOString().slice(0,10));
+ try{await db.runTransaction(async tx=>{const q=await tx.get(quota);const count=Number(q.data()?.count||0);if(count>=Number(process.env.IDEA_FORGE_DAILY_LIMIT))throw Error("Daily research limit reached");tx.set(quota,{count:count+1},{merge:true})})}catch{return Response.json({ok:false,reason:"Research quota unavailable or exhausted"},{status:429})}
  const runRef=db.collection("ideaRadarRuns").doc();
  await runRef.set({ownerUid:owner.uid,status:"running",source:"owner",startedAt:FieldValue.serverTimestamp()});
 
@@ -126,7 +131,7 @@ export async function POST(request:Request){
   const existingTitles=ideasSnap.docs.map(doc=>safeText(doc.data().title,80)).filter(Boolean);
   const portfolio=studioApps.map(app=>({name:app.name,description:app.description,category:app.category,url:app.url||null}));
   const feedback=feedbackSnap.docs.map(doc=>{const data=doc.data();return{app:safeText(data.appId,60),category:safeText(data.category,60),message:safeText(data.message,300)}}).filter(row=>row.message);
-  const context=JSON.stringify({portfolio,existingIdeaTitles:existingTitles,anonymizedFeedback:feedback},null,2);
+  const context=JSON.stringify({portfolio,existingIdeaTitles:existingTitles,anonymizedFeedback:feedback.map(({app,category})=>({app,category}))},null,2);
   const research=await researchIdeas(context);
   const known=new Set(existingTitles.map(canonical));
   const created:{id:string;title:string;sources:Source[]}[]=[];

@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {reviewEvidence} from '../../src/lib/idea-market.mjs';
+const app={title:'Garden',url:'https://apps.apple.com/us/app/id123'}, at='2026-12-11T00:00:00Z';
+test('review outage distinct from empty feed',async()=>{assert.equal((await reviewEvidence(app,async()=>{throw Error('offline')},at)).status,'unavailable');assert.equal((await reviewEvidence(app,async()=>({feed:{}}),at)).status,'empty')});
+test('malformed feed unavailable',async()=>assert.equal((await reviewEvidence(app,async()=>({feed:{entry:{}}}),at)).status,'unavailable'));
+test('review provenance deduplicates numeric IDs and omits personal content',async()=>{const e={id:{label:'12345'},'im:rating':{label:'2'},content:{label:'crash private text'},author:{name:{label:'private person'}}};const r=await reviewEvidence(app,async()=>({feed:{entry:[e,e]}}),at);assert.equal(r.rows.length,1);assert.equal(r.rows[0].reviewId,'12345');assert.equal(r.observedAt,at);assert.match(r.feedUrl,/id=123/);assert(!JSON.stringify(r).includes('private'));});
+test('invalid listing never fetched',async()=>{let called=false;const r=await reviewEvidence({title:'X',url:'https://evil.test/id123'},async()=>{called=true},at);assert.equal(r.status,'invalid-listing');assert.equal(called,false)});
+test('positive reviews distinguish successful sample from empty',async()=>{const r=await reviewEvidence(app,async()=>({feed:{entry:[{'im:rating':{label:'5'}}]}}),at);assert.equal(r.status,'ok');assert.equal(r.sampled,1);assert.equal(r.rows.length,0)});

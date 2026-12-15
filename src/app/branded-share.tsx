@@ -1,6 +1,8 @@
 "use client";
 
-import {useEffect,useMemo,useState} from "react";
+import {useEffect,useState} from "react";
+
+import LocalShareQr from "./local-share-qr";
 
 const BRAND_TITLE="Cactus🌵Byte Studios™";
 
@@ -16,18 +18,13 @@ const buttonStyle={
  cursor:"pointer"
 } as const;
 
-function brandedQrUrl(url:string){
- const data=encodeURIComponent(url);
- return `https://api.qrserver.com/v1/create-qr-code/?size=440x440&margin=16&color=07100d&bgcolor=f2fffb&data=${data}`;
-}
-
 export default function BrandedShare(){
  const[open,setOpen]=useState(false);
  const[shareUrl,setShareUrl]=useState("");
  const[copied,setCopied]=useState(false);
 
  useEffect(()=>{
-  const canonical=()=>`${window.location.origin}/`;
+  const canonical=()=>"https://cactusbyte-studios.vercel.app/";
   const show=()=>{setCopied(false);setShareUrl(canonical());setOpen(true)};
   setShareUrl(canonical());
   const intercept=(event:MouseEvent)=>{
@@ -51,7 +48,7 @@ export default function BrandedShare(){
   return()=>window.removeEventListener("keydown",closeOnEscape);
  },[open]);
 
- const qrSrc=useMemo(()=>shareUrl?brandedQrUrl(shareUrl):"",[shareUrl]);
+
 
  async function nativeShare(){
   try{
@@ -81,8 +78,7 @@ export default function BrandedShare(){
 
    <div style={{margin:"18px auto",width:"min(340px,88vw)",borderRadius:24,padding:13,background:"linear-gradient(135deg,#00d5be,#6dffe3 52%,#0a6e64)",boxShadow:"0 0 35px rgba(0,213,190,.18)"}}>
     <div style={{position:"relative",borderRadius:17,padding:14,background:"#f2fffb",overflow:"hidden"}}>
-     <img src={qrSrc} alt="CactusByte Studios branded QR code" style={{display:"block",width:"100%",aspectRatio:"1",objectFit:"contain"}}/>
-     <span style={{position:"absolute",left:"50%",top:"50%",transform:"translate(-50%,-50%)",width:72,height:72,borderRadius:20,display:"grid",placeItems:"center",background:"#07100d",border:"6px solid #f2fffb",boxShadow:"0 8px 24px rgba(0,0,0,.24)"}}><img src="/logo2.png" alt="" style={{width:58,height:58,objectFit:"contain",borderRadius:14}}/></span>
+     <LocalShareQr url={shareUrl} label={BRAND_TITLE} logo="/logo2.png"/>
     </div>
     <div style={{padding:"12px 8px 3px",textAlign:"center",color:"#02100d"}}><strong style={{display:"block",fontSize:"1.12rem"}}>{BRAND_TITLE}</strong><span style={{display:"block",fontSize:".72rem",fontWeight:800,letterSpacing:".12em",marginTop:3}}>ONE STUDIO · ONE LAUNCHPAD</span></div>
    </div>

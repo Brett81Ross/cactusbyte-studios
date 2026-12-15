@@ -17,7 +17,7 @@ export const cactusByteBrand: BrandAsset = {
   status: "verified",
   source: "Brett81Ross/cactusbyte-studios",
   sourcePath: "public/logo2.png",
-  note: "Current CactusByte app icon/metadata asset. Do not substitute AI-generated cactus marks."
+  note: "Owner-approved digital cactus replacement, December 6, 2026. Do not substitute unapproved marks."
 };
 
 export const brandAssets: Record<string, BrandAsset> = {

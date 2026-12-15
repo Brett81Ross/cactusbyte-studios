@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import packageInfo from "../../package.json";
 import GlobalChrome from "./global-chrome";
 import "./globals.css";
 import "./mobile.css";
@@ -17,17 +18,17 @@ const metadataBase = new URL(
 
 export const metadata: Metadata = {
   metadataBase,
+  other: {"application-version":packageInfo.version},
   title: "Cactus🌵Byte Studios™",
   description: "The official Cactus🌵Byte Studios™ launchpad for discovering, opening, and managing the CactusByte app ecosystem.",
   applicationName: "Cactus🌵Byte Studios™",
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [
-      { url: "/logo2.png", type: "image/png" },
-      { url: "/pwa-icon-192", type: "image/png", sizes: "192x192" },
-      { url: "/pwa-icon-512", type: "image/png", sizes: "512x512" },
+      { url: "/cactusbyte-tab-32-r2.png", type: "image/png", sizes: "32x32" },
+      { url: "/cactusbyte-tab-48-r2.png", type: "image/png", sizes: "48x48" },
     ],
-    shortcut: [{ url: "/logo2.png", type: "image/png" }],
+    shortcut: [{ url: "/cactusbyte-tab-48-r2.png", type: "image/png" }],
     apple: [{ url: "/pwa-icon-192", type: "image/png", sizes: "192x192" }],
   },
   openGraph: {

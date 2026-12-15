@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 for (const viewport of [{name:"Fold cover",width:360,height:748},{name:"Android",width:412,height:915},{name:"iPhone",width:390,height:844},{name:"Fold unfolded",width:884,height:1104},{name:"Fold landscape",width:1104,height:884}]) {
-  test(`Acelynn beta renders and works on ${viewport.name}`, async ({page}) => {
+  test(`Acelynn beta renders and works on ${viewport.name}`, async ({page},testInfo) => {
     await page.setViewportSize(viewport);
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -27,7 +27,7 @@ for (const viewport of [{name:"Fold cover",width:360,height:748},{name:"Android"
       return {bad:bad.length,overflow,titleFits:title.left>=0&&title.right<=innerWidth+1,mainFits:rect.width<=innerWidth+1};
     });
     expect(audit).toEqual({bad:0,overflow:0,titleFits:true,mainFits:true});
-    await page.screenshot({path:`/tmp/acelynn-beta-${viewport.width}.png`,fullPage:true});
+    await page.screenshot({path:testInfo.outputPath("acelynn-beta.png"),fullPage:true});
     await page.getByRole("button",{name:"QR Code",exact:true}).click();
     const dialog = page.getByRole("dialog",{name:"Share Acelynn Pro™"});
     await expect(dialog).toBeVisible();

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {firebaseIsolation} from '../src/lib/firebase-isolation.mjs';
+import {initializeApp,deleteApp} from 'firebase-admin/app';
+import {getFirestore} from 'firebase-admin/firestore';
+import {tick,schedulerAuthorized} from '../src/lib/idea-worker.mjs';
+import {combinedProvider,setEmergency} from '../src/lib/idea-provider.mjs';
+import {rankIdeas} from '../src/lib/idea-owner.mjs';
+import {persistSpec} from '../src/lib/idea-spec.mjs';
+import {ownerScore} from '../src/lib/idea-forge.mjs';
+import {jobId,claim} from '../src/lib/idea-jobs.mjs';
+const config=firebaseIsolation();assert(config);let app=initializeApp(config,'slb37-first');let db=getFirestore(app);let calls=0;let now=Date.now();const clock=()=>now;
+const env={IDEA_FORGE_PUBLIC_DISCOVERY:'true',IDEA_FORGE_PUBLIC_RESEARCH:'true',IDEA_FORGE_COMMERCIAL_RESEARCH:'true'};
+const transport=async url=>{calls++;switch(new URL(url).hostname){case 'hn.algolia.com':return Response.json({hits:[{title:'Ask HN: maintenance scheduling',objectID:'123456'}]});case 'itunes.apple.com':return Response.json({results:[{trackId:123,trackName:'Maintenance scheduling',currency:'USD',price:4,userRatingCount:12}]});case 'api.github.com':return Response.json({items:[{full_name:'fixture/maintenance',description:'maintenance scheduling',stargazers_count:2}]});case 'registry.npmjs.org':return Response.json({objects:[{package:{name:'maintenance',description:'maintenance scheduling'}}]});default:throw Error('Unexpected transport');}};
+const run=()=>tick(db,{clock,autoStage:true,provider:combinedProvider(env,transport,db)});
+try{await setEmergency(db,false);assert(schedulerAuthorized('Bearer '+'x'.repeat(32),'x'.repeat(32)));await run();const ideas=await db.collection('ideas').get();assert.equal(ideas.size,1);const id=ideas.docs[0].id;const job=db.collection('ideaForgeJobs').doc(jobId('research',id));assert.equal((await job.get()).data().state,'queued');await job.update(claim((await job.get()).data(),now,'interrupted'));await deleteApp(app);app=initializeApp(config,'slb37-restart');db=getFirestore(app);now+=121000;const result=await run();assert.equal(result.recovered,1);const ref=db.collection('ideas').doc(id);const idea=(await ref.get()).data();assert.equal(idea.commercial.score,100);assert.equal(idea.status,'New');assert.equal(rankIdeas([{id:'unresearched'},{id,...idea}])[0].id,id);await assert.rejects(persistSpec(db,id,'qa-owner'));await ref.update({status:'Approved',ownerScore:ownerScore({demand:4,revenue:4,feasibility:4,differentiation:4})});const spec=await persistSpec(db,id,'qa-owner');assert.equal(spec.state,'draft-not-authorized');assert.equal((await persistSpec(db,id,'qa-owner')).revision,spec.revision);assert.equal((await db.collection('ideaForgeSpecs').get()).size,1);await run();assert.equal(calls,4);await setEmergency(db,true);now+=86400000;await run();assert.equal(calls,4);console.log('PASS continuous discovery, staged research, expired lease recovery across Admin client restart, ranking, approval prerequisite, persisted draft, deduplication and stop; fixture transport only');}finally{await deleteApp(app)}

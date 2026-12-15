@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {evidenceProvider} from '../../src/lib/idea-evidence.mjs';import {combinedProvider} from '../../src/lib/idea-provider.mjs';import {voteSummary} from '../../src/lib/idea-owner.mjs';
+const env={IDEA_FORGE_PUBLIC_RESEARCH:'true'},job={kind:'research',context:{title:'Garden planning',details:'PRIVATE'}};
+test('disabled by default',async()=>assert.equal((await evidenceProvider({},()=>assert.fail()).execute(job)).state,'blocked-budget'));
+test('emergency stop blocks evidence',async()=>assert.equal((await evidenceProvider({...env,IDEA_FORGE_EMERGENCY_STOP:'true'},()=>assert.fail()).execute(job)).state,'blocked-budget'));
+test('fixed source, no private details, deduplicated leads',async()=>{const r=await evidenceProvider(env,async(u,o)=>{assert.equal(new URL(u).hostname,'api.crossref.org');assert(!u.includes('PRIVATE'));assert.equal(o.redirect,'error');return Response.json({message:{items:[{DOI:'10.1234/a',title:['A']},{DOI:'10.1234/A',title:['B']},{DOI:'invalid',title:['C']}]}})}).execute(job);assert.equal(r.result.research.sources.length,1);assert.match(r.result.research.confidence,/Unverified/)});
+test('malformed source fails',async()=>assert.rejects(evidenceProvider(env,async()=>Response.json({})).execute(job)));
+test('no discovery cloud fallback',async()=>{const p=combinedProvider(env,()=>assert.fail());assert.equal(p.supports('discovery'),false);assert.equal((await p.execute({kind:'discovery'})).state,'blocked-budget')});
+test('vote summary ignores stale aggregates and hides voter IDs',()=>{const r=voteSummary([{id:'a',votes:99}],[{ideaId:'a',userId:'u'},{ideaId:'a',userId:'u'},{ideaId:'a',userId:'v'}],'u');assert.deepEqual(r,[{id:'a',votes:2,supportedByMe:true}])});

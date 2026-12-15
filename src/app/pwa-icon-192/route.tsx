@@ -22,8 +22,8 @@ export async function GET(request: NextRequest) {
         <img
           src={logoUrl}
           alt=""
-          width="157"
-          height="157"
+          width={157}
+          height={157}
           style={{ objectFit: "contain" }}
         />
       </div>

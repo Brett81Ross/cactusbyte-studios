@@ -1,0 +1,13 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {newJob,jobId,titleKey,claim,finish,reconcile,runJob,externalAllowed} from '../../src/lib/idea-jobs.mjs';
+test('stable job id',()=>assert.equal(jobId('research','a'),jobId('research','a')));
+test('distinct job kinds',()=>assert.notEqual(jobId('research','a'),jobId('discovery','a')));
+test('title normalization',()=>assert.equal(titleKey('App™!'),titleKey('app')));
+test('invalid job',()=>assert.throws(()=>newJob('bad','a')));
+test('lease blocks concurrent claim',()=>{const j=claim(newJob('research','a',0),0,'one');assert.equal(claim(j,1,'two'),null)});
+test('expired lease recovery',()=>{const j=claim(newJob('research','a',0),0,'one');assert.equal(claim(j,120001,'two').attempts,2)});
+test('stale worker rejected',()=>{const j=claim(newJob('research','a',0),0,'one');assert.throws(()=>finish(j,'two',1,true))});
+test('completion',()=>assert.equal(finish(claim(newJob('research','a',0),0,'one'),'one',1,true).state,'completed'));
+test('retry backoff',()=>{const j=finish(claim(newJob('research','a',0),0,'one'),'one',1,false);assert.equal(claim(j,2),null)});
+test('retry cap',()=>assert.equal(claim({...newJob('research','a',0),attempts:3},1),null));
+test('duplicates preserved and deterministic',()=>assert.deepEqual(reconcile([{id:'b',title:'APP™'},{id:'a',title:'app'}])[0].duplicates,['b']));
+test('zero budget hard gate',async()=>{let calls=0;assert.equal(externalAllowed(),false);assert.equal((await runJob({},()=>calls++)).state,'blocked-budget');assert.equal(calls,0)});

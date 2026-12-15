@@ -64,7 +64,8 @@ check(workflow.includes("actions/setup-node@v5"),"Atomic QA uses the Node 24-com
 check(/node-version:\s*24/.test(workflow),"Atomic QA runs on Node.js 24");
 
 check(Boolean(entitlementCloud),"Read-only entitlement cloud helper is present");
-check(entitlementCloud.includes('runQuery("entitlements","userId"'),"Entitlements are queried only for the signed-in CactusByte ID");
+const entitlementRoute=read("src/app/api/entitlements/route.ts"), entitlementAuthority=read("src/lib/entitlement-authority.ts");
+check(entitlementCloud.includes("/api/entitlements")&&entitlementCloud.includes("data.userId!==uid")&&entitlementRoute.includes("verifyIdToken(token,true)")&&entitlementRoute.includes("accountEntitlements(uid)")&&entitlementAuthority.includes(".where('userId','==',uid)"),"Entitlements are queried only for the signed-in CactusByte ID");
 check(!/setDocument\("entitlements"|addDocument\("entitlements"|patchDocument\("entitlements"/.test(entitlementCloud),"Client entitlement helper has no Firestore write path");
 check(cactusId.includes("hasEntitlement"),"CactusByte ID exposes entitlement checks to app surfaces");
 check(cactusId.includes("refreshEntitlements"),"CactusByte ID can refresh entitlement state after authentication");
@@ -116,7 +117,7 @@ check(checkoutRoute.includes("prefilled_email"),"Checkout launcher prefills the 
 check(Boolean(checkoutBridge),"Secure checkout bridge is mounted in the client shell");
 check(layout.includes("<GlobalChrome/>")&&chrome.includes("<SecureCheckoutBridge/>"),"Root layout mounts the secure checkout bridge through route-aware chrome");
 check(checkoutBridge.includes('/api/stripe/checkout-link'),"Storefront upgrade clicks route through the authenticated checkout launcher");
-check(page.includes("✓ Pro Active"),"Storefront replaces upgrade CTA with Pro Active for entitled apps");
+check(page.includes("✓ Pro entitlement active")&&page.includes("NativePaidAccess"),"Storefront distinguishes central Pro grants from native delivery");
 check(page.includes("Sign In to Upgrade"),"Storefront requires CactusByte ID before linked upgrades");
 check(page.includes("Refresh Pro Access"),"Storefront exposes entitlement refresh after payment");
 

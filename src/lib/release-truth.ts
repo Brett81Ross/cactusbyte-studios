@@ -1,3 +1,4 @@
+import {adminDb} from "./firebase-admin";
 import type {ReleaseTruthRecord} from "../data/release-truth";
 
 export type TruthState="verified"|"recorded"|"staged"|"mismatch"|"deployment-mismatch";
@@ -40,28 +41,46 @@ export async function fetchDetectedSignal(record:ReleaseTruthRecord):Promise<Det
  try{
   const response=await fetch(record.detectedSource,{headers:{"user-agent":"CactusByte-Release-Truth/1.0"},cache:"no-store",signal:AbortSignal.timeout(4500)});
   if(!response.ok)return{ok:false,version:null,source:record.detectedSource,reason:`Detection source returned ${response.status}`};
-  const version=extractDetectedVersion(await response.text());
+  const body=await response.text();
+  // Hub pages list other apps' versions before their own footer; never select a card version.
+  const hubSource=body.match(/<footer\b[^>]*>([\s\S]*?)<\/footer>/i)?.[1];
+  const version=record.appId==="cactusbyte-studios"
+   ?extractDetectedVersion(body.match(/<meta[^>]*name=["']application-version["'][^>]*>/i)?.[0]||hubSource||"")
+   :extractDetectedVersion(body);
   return version?{ok:true,version,source:record.detectedSource}:{ok:false,version:null,source:record.detectedSource,reason:"No version marker detected"};
  }catch(error){return{ok:false,version:null,source:record.detectedSource,reason:error instanceof Error?error.message:"Detection failed"}}
 }
 
-type VercelDeployment={uid?:string;id?:string;created?:number;createdAt?:number;meta?:{githubCommitSha?:string}};
-type VercelDeploymentsResponse={deployments?:VercelDeployment[]};
+export function vercelVerificationConfig(env:Record<string,string|undefined>=process.env){
+ const token=(env.VERCEL_ACCESS_TOKEN||"").trim();
+ const teamId=(env.VERCEL_TEAM_ID||"").trim();
+ if(!token||/\s/.test(token)||token.length<16)return null;
+ if(teamId&&!/^team_[A-Za-z0-9]+$/.test(teamId))return null;
+ return{token,teamId};
+}
 
 export async function fetchVercelProductionSignal(record:ReleaseTruthRecord):Promise<DeploymentSignal>{
- const token=(process.env.VERCEL_ACCESS_TOKEN||"").trim();
- const teamId=(process.env.VERCEL_TEAM_ID||"").trim();
- if(!token||!teamId)return{available:false,id:null,gitSha:null,createdAt:null,reason:"Vercel deployment verification is not configured"};
+ const config=vercelVerificationConfig();
+ const unavailable=(reason:string):DeploymentSignal=>({available:false,id:null,gitSha:null,createdAt:null,reason});
+ if(!config)return unavailable("Vercel deployment verification is not configured");
+ if(!/^prj_[A-Za-z0-9]+$/.test(record.vercelProjectId))return unavailable("Invalid Vercel project configuration");
  try{
-  const params=new URLSearchParams({projectId:record.vercelProjectId,target:"production",state:"READY",limit:"1",teamId});
-  const response=await fetch(`https://api.vercel.com/v7/deployments?${params}`,{headers:{Authorization:`Bearer ${token}`,Accept:"application/json"},cache:"no-store",signal:AbortSignal.timeout(5000)});
-  if(!response.ok)return{available:false,id:null,gitSha:null,createdAt:null,reason:`Vercel API returned ${response.status}`};
-  const data=await response.json() as VercelDeploymentsResponse;
-  const latest=data.deployments?.[0];
-  const id=latest?.uid||latest?.id||null;
-  if(!id)return{available:false,id:null,gitSha:null,createdAt:null,reason:"Vercel returned no production deployment"};
-  return{available:true,id,gitSha:latest?.meta?.githubCommitSha||null,createdAt:latest?.created??latest?.createdAt??null};
- }catch(error){return{available:false,id:null,gitSha:null,createdAt:null,reason:error instanceof Error?error.message:"Vercel verification failed"}}
+  const query=config.teamId?`?${new URLSearchParams({teamId:config.teamId})}`:"";
+  const options={headers:{Authorization:`Bearer ${config.token}`,Accept:"application/json"},cache:"no-store" as const,signal:AbortSignal.timeout(5000)};
+  // The current production target survives rollbacks; newest READY is not necessarily serving.
+  const response=await fetch(`https://api.vercel.com/v9/projects/${encodeURIComponent(record.vercelProjectId)}${query}`,options);
+  if(response.status===401||response.status===403||response.status===404)return unavailable(`Vercel project access not verified (HTTP ${response.status}); credential scope or project access may be restricted`);
+  if(!response.ok)return unavailable(`Vercel API returned ${response.status}`);
+  const project=await response.json() as {id?:string;targets?:{production?:{id?:string}}};
+  const id=project.targets?.production?.id;
+  if(project.id!==record.vercelProjectId||!id||!/^dpl_[A-Za-z0-9]+$/.test(id))return unavailable("Vercel returned no current production target");
+  const detail=await fetch(`https://api.vercel.com/v13/deployments/${encodeURIComponent(id)}${query}`,{...options,signal:AbortSignal.timeout(5000)});
+  if(detail.status===401||detail.status===403||detail.status===404)return unavailable(`Vercel deployment access not verified (HTTP ${detail.status}); credential scope or deployment access may be restricted`);
+  if(!detail.ok)return unavailable(`Vercel deployment API returned ${detail.status}`);
+  const deployment=await detail.json() as {id?:string;projectId?:string;readyState?:string;createdAt?:number;meta?:{githubCommitSha?:string}};
+  if(deployment.id!==id||deployment.projectId!==record.vercelProjectId||deployment.readyState!=="READY")return unavailable("Vercel production target could not be verified");
+  return{available:true,id,gitSha:deployment.meta?.githubCommitSha||null,createdAt:deployment.createdAt??null};
+ }catch{return unavailable("Vercel verification failed")}
 }
 
 function migrationState(record:ReleaseTruthRecord):AndroidMigrationState{
@@ -69,7 +88,7 @@ function migrationState(record:ReleaseTruthRecord):AndroidMigrationState{
 }
 
 export function reconcileReleaseTruth(record:ReleaseTruthRecord,detected:DetectedSignal,deployed:DeploymentSignal,now=new Date().toISOString()):ResolvedReleaseTruth{
- const deploymentMatches=deployed.available&&deployed.id===record.recordedDeploymentId&&(!record.recordedGitSha||!deployed.gitSha||deployed.gitSha===record.recordedGitSha);
+ const deploymentMatches=deployed.available&&deployed.id===record.recordedDeploymentId&&(!record.recordedGitSha||deployed.gitSha===record.recordedGitSha);
  const deploymentMismatch=deployed.available&&!deploymentMatches;
  const detectedMatches=detected.ok&&detected.version===record.recordedWebVersion;
  const stagedDetected=detected.ok&&Boolean(record.stagedWebVersion)&&detected.version===record.stagedWebVersion;
@@ -78,13 +97,13 @@ export function reconcileReleaseTruth(record:ReleaseTruthRecord,detected:Detecte
  else if(stagedDetected)truthState="staged";
  else if(detected.ok&&!detectedMatches)truthState="mismatch";
  else if(deploymentMatches&&detectedMatches)truthState="verified";
- else if(deploymentMatches&&!detected.ok)truthState="verified";
+
  const issues:string[]=[];
  if(!detected.ok&&record.detectedSource)issues.push(detected.reason||"Detection source unavailable");
  if(stagedDetected)issues.push(`Detected ${detected.version} is staged; recorded production remains ${record.recordedWebVersion}.`);
- else if(detected.ok&&!detectedMatches)issues.push(`Detected ${detected.version} differs from recorded production ${record.recordedWebVersion}.`);
+ else if(detected.ok&&!detectedMatches)issues.push(record.detectedSource?.startsWith("https://raw.githubusercontent.com/")?`Repository version ${detected.version} differs from recorded production ${record.recordedWebVersion}; repository drift is not serving-deployment evidence.`:`Detected ${detected.version} differs from recorded production ${record.recordedWebVersion}.`);
  if(!deployed.available)issues.push(deployed.reason||"Live deployment verification unavailable");
- else if(deploymentMismatch)issues.push(`Latest production deployment ${deployed.id} does not match recorded deployment ${record.recordedDeploymentId}.`);
+ else if(deploymentMismatch)issues.push(`Current production deployment ${deployed.id} does not match recorded deployment ${record.recordedDeploymentId}.`);
  const state:AppReleaseTruth["state"]=truthState==="verified"?"LIVE":truthState==="staged"?"STAGED":truthState==="mismatch"||truthState==="deployment-mismatch"?"MISMATCH":"UNVERIFIED";
  const deployedCheckedAt=deployed.createdAt?new Date(deployed.createdAt).toISOString():now;
  return{
@@ -112,11 +131,21 @@ export function reconcileReleaseTruth(record:ReleaseTruthRecord,detected:Detecte
  };
 }
 
+// Operators approve an immutable deployment ID independently of the build. Client rules deny this path.
+export function applyApprovedReleaseRecord(record:ReleaseTruthRecord,data:Record<string,unknown>|undefined):ReleaseTruthRecord{
+ if(record.appId!=="cactusbyte-studios"||!data||data.approval!=="SLB103"||data.version!==record.recordedWebVersion||data.fallbackDeploymentId!==record.recordedDeploymentId)return record;
+ if(typeof data.deploymentId!=="string"||!/^dpl_[A-Za-z0-9]+$/.test(data.deploymentId)||typeof data.approvedBy!=="string"||!data.approvedBy.trim()||typeof data.approvedAt!=="string"||!Number.isFinite(Date.parse(data.approvedAt)))return record;
+ return{...record,recordedDeploymentId:data.deploymentId,recordedGitSha:undefined,verifiedAt:data.approvedAt};
+}
+
 export async function resolveReleaseTruth(record:ReleaseTruthRecord){
- const[detected,deployed]=await Promise.all([fetchDetectedSignal(record),fetchVercelProductionSignal(record)]);
- const runningSha=(process.env.VERCEL_GIT_COMMIT_SHA||"").trim();
- const effectiveRecord=record.appId==="cactusbyte-studios"&&deployed.available&&Boolean(deployed.id)&&Boolean(deployed.gitSha)&&Boolean(runningSha)&&deployed.gitSha===runningSha
-  ?{...record,recordedDeploymentId:deployed.id!,recordedGitSha:deployed.gitSha!}
-  :record;
- return reconcileReleaseTruth(effectiveRecord,detected,deployed);
+ let approved=record;
+ if(record.appId==="cactusbyte-studios"&&process.env.VERCEL_ENV==="production"){
+  try{
+   const snapshot=await adminDb().collection("releaseTruth").doc(record.appId).get();
+   approved=applyApprovedReleaseRecord(record,snapshot.data());
+  }catch{/* Preserve the pinned fallback when approval evidence is absent/unavailable. */}
+ }
+ const[detected,deployed]=await Promise.all([fetchDetectedSignal(approved),fetchVercelProductionSignal(approved)]);
+ return reconcileReleaseTruth(approved,detected,deployed);
 }

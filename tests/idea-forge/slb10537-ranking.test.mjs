@@ -1,0 +1,2 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {rankIdeas} from '../../src/lib/idea-owner.mjs';
+test('evidence ranking preserves unresearched and rejected rows without inventing scores',()=>{const rows=[{id:'a'},{id:'b',commercial:{score:80}},{id:'c',commercial:{score:100},status:'Rejected'},{id:'d',commercial:{score:40}},{id:'e',commercial:{score:101}}];assert.deepEqual(rankIdeas(rows).map(x=>x.id),['b','d','a','e','c']);assert.equal(rows[0].id,'a')});

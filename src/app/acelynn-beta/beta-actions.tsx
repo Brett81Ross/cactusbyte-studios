@@ -14,7 +14,7 @@ export function ActionIcon({ name }: { name: "download" | "share" | "qr" | "join
 }
 
 export default function BetaActions({ betaUrl, groupUrl, playUrl, qrMarkup }: { betaUrl: string; groupUrl: string; playUrl: string; qrMarkup: string }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null); const qrTrigger = useRef<HTMLButtonElement>(null);
   const [status, setStatus] = useState("");
   const [manualCopy, setManualCopy] = useState(false);
   async function copyLink() {
@@ -34,12 +34,12 @@ export default function BetaActions({ betaUrl, groupUrl, playUrl, qrMarkup }: { 
     <nav className={styles.actions} aria-label="Acelynn beta actions">
       <a className={styles.action} href={playUrl} target="_blank" rel="noreferrer"><ActionIcon name="download" />Android App</a>
       <button className={styles.action} onClick={() => void share()}><ActionIcon name="share" />Share</button>
-      <button className={styles.action} onClick={() => dialog.current?.showModal()}><ActionIcon name="qr" />QR Code</button>
+      <button ref={qrTrigger} className={styles.action} onClick={() => { qrTrigger.current?.focus({preventScroll:true}); dialog.current?.showModal(); }}><ActionIcon name="qr" />QR Code</button>
       <a className={`${styles.action} ${styles.join}`} aria-label="Join Tester Group" href={groupUrl} target="_blank" rel="noreferrer"><ActionIcon name="join" />Join Group</a>
     </nav>
     <p className={styles.status} role="status">{status}</p>
     {manualCopy && <input className={styles.copyField} aria-label="Beta page link to copy" value={betaUrl} readOnly onFocus={event => event.currentTarget.select()} />}
-    <dialog className={styles.dialog} ref={dialog} onClick={event => { if (event.target === dialog.current) dialog.current.close(); }} aria-labelledby="beta-qr-title">
+    <dialog className={styles.dialog} ref={dialog} onClose={() => qrTrigger.current?.focus({preventScroll:true})} onClick={event => { if (event.target === dialog.current) dialog.current.close(); }} aria-labelledby="beta-qr-title">
       <div className={styles.dialogHead}><h2 id="beta-qr-title">Share Acelynn Pro™</h2><button className={styles.close} aria-label="Close QR code" onClick={() => dialog.current?.close()}>×</button></div>
       <p>Scan to open this beta tester page.</p>
       <div className={styles.qrFrame}>

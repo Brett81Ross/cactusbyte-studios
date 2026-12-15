@@ -1,3 +1,4 @@
+import {summarizeEntitlements} from "../../../../lib/entitlement-analytics";
 import {Timestamp,type QueryDocumentSnapshot} from "firebase-admin/firestore";
 import {adminAuth,adminDb} from "../../../../lib/firebase-admin";
 import {ownerIdentity} from "../../../../lib/owner-access";
@@ -35,12 +36,12 @@ export async function GET(request:Request){
  const cutoff7=Timestamp.fromMillis(now-7*24*60*60*1000);
  const [users,activeEntitlements,events24,events7,recent]=await Promise.all([
   authUserSummary(),
-  db.collection("entitlements").where("active","==",true).get(),
+  db.collection("entitlements").get(),
   db.collection("authEvents").where("createdAt",">=",cutoff24).get(),
   db.collection("authEvents").where("createdAt",">=",cutoff7).get(),
   db.collection("authEvents").orderBy("createdAt","desc").limit(60).get()
  ]);
- const proUsers=new Set(activeEntitlements.docs.map(doc=>String(doc.data().userId||"")).filter(Boolean));
+ const entitlementAnalytics=summarizeEntitlements(activeEntitlements.docs.map(doc=>doc.data()));
  const recentSignIns=recent.docs.filter(isUserAuth).slice(0,15).map(doc=>{
   const data=doc.data();
   const createdAt=data.createdAt?.toDate?.();
@@ -55,8 +56,9 @@ export async function GET(request:Request){
   signIns7d:events7.docs.filter(isUserAuth).length,
   ownerRestores24h:events24.docs.filter(isOwnerRestore).length,
   ownerRestores7d:events7.docs.filter(isOwnerRestore).length,
-  activeProUsers:proUsers.size,
-  activeProEntitlements:activeEntitlements.size,
+  activeProUsers:entitlementAnalytics.activeProUsers,
+  activeProEntitlements:entitlementAnalytics.activeProEntitlements,
+  entitlementAnalytics,
   recentSignIns
  },{headers:{"Cache-Control":"no-store"}});
 }

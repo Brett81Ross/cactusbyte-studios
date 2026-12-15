@@ -14,7 +14,7 @@ const checks = [
   ["manifest declares 512 icon", /src:\s*"\/pwa-icon-512"[\s\S]*sizes:\s*"512x512"/.test(manifest)],
   ["manifest declares maskable icon", /purpose:\s*"maskable"/.test(manifest)],
   ["browser metadata uses 192 icon", /url:\s*"\/pwa-icon-192"[\s\S]*sizes:\s*"192x192"/.test(layout)],
-  ["browser metadata uses 512 icon", /url:\s*"\/pwa-icon-512"[\s\S]*sizes:\s*"512x512"/.test(layout)],
+  ["512 install icon remains in manifest; tab uses dedicated 32px asset", /src:\s*"\/pwa-icon-512"[\s\S]*sizes:\s*"512x512"/.test(manifest)&&layout.includes("/cactusbyte-tab-32-r2.png")],
   ["192 route emits 192 square", /width:\s*192/.test(route192) && /height:\s*192/.test(route192)],
   ["512 route emits 512 square", /width:\s*512/.test(route512) && /height:\s*512/.test(route512)],
   ["icon routes derive from canonical logo", /\/logo2\.png/.test(route192) && /\/logo2\.png/.test(route512)],

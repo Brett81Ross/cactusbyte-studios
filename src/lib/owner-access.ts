@@ -11,7 +11,6 @@ function configuredOwnerUid(){return(process.env.OWNER_FIREBASE_UID||"").trim()}
 export async function ownerUid(){
  const configured=configuredOwnerUid();
  if(configured){
-  await adminDb().collection("profiles").doc(configured).set({uid:configured,role:"owner"},{merge:true});
   return configured;
  }
  const snap=await adminDb().collection("profiles").where("role","==","owner").limit(1).get();
@@ -24,10 +23,9 @@ export async function ownerIdentity(request:Request){
  const token=bearer(request);
  if(!token)return null;
  let decoded;
- try{decoded=await adminAuth().verifyIdToken(token)}catch{return null}
+ try{decoded=await adminAuth().verifyIdToken(token,true)}catch{return null}
  const configured=configuredOwnerUid();
  if(configured&&decoded.uid===configured){
-  await adminDb().collection("profiles").doc(decoded.uid).set({uid:decoded.uid,role:"owner"},{merge:true});
   return{uid:decoded.uid,source:"cactusbyte-id" as const};
  }
  const profile=await adminDb().collection("profiles").doc(decoded.uid).get();

@@ -18,7 +18,7 @@ check(route.includes("ownerIdentity(request)")&&route.includes('status:403'),"Ow
 check(route.includes("releaseTruthRecords")&&route.includes("resolveReleaseTruth"),"Owner Health consumes the central Release Truth Engine");
 check(route.includes("adminAuth")&&route.includes("adminDb"),"Owner Health probes Firebase identity and the entitlement ledger server-side");
 check(route.includes("stripeServer")&&route.includes("STRIPE_WEBHOOK_SECRET"),"Owner Health reports Stripe API connectivity and webhook configuration without client secrets");
-check(route.includes("atomic-qa.yml")&&route.includes("branch=main"),"Owner Health reports canonical main-branch GitHub QA state");
+check(route.includes("atomic-qa.yml")&&route.includes("branch=main")&&route.includes("serving release not attested")&&route.includes("Historical branch evidence only"),"Owner Health distinguishes historical main-branch CI from deployed artifact QA");
 check(route.includes("android-release-v2-foundation/android-packager/signing-manifest.json"),"Owner Health reads the staged Android signing manifest as evidence");
 check(route.includes("cutoverAuthorized:false")&&route.includes("permanentSigningCutoverAuthorized:false")&&route.includes("googlePlayPublicationAuthorized:false"),"Owner Health cannot imply or authorize Android cutover or Play publication");
 check(!route.includes("expectedSha256Fingerprint")&&!route.includes("FIREBASE_ADMIN_PRIVATE_KEY")&&!route.includes("VERCEL_ACCESS_TOKEN"),"Owner Health response logic does not surface signing fingerprints or server secret values");

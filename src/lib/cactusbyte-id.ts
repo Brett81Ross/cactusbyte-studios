@@ -1,6 +1,7 @@
-import {useEffect,useState}from"react";
-import {customTokenLogin,emailLogin,emailRegister,getDocument,setDocument,getFreshSession,logoutRest,type Session}from"./firebase-rest";
+import {useEffect,useState,useRef}from"react";
+import {customTokenLogin,emailLogin,emailRegister,getDocument,setDocument,getFreshSession,getSession,logoutRest,type Session}from"./firebase-rest";
 import {entitlementIsActive,myEntitlements,type EntitlementRecord}from"./entitlements-cloud";
+import {firebaseConfigured} from "./firebase";
 
 export type CactusByteRole="user"|"tester"|"moderator"|"owner";
 export type CactusByteProfile={uid:string;email?:string|null;displayName?:string|null;role:CactusByteRole};
@@ -34,7 +35,7 @@ async function ownerVerified(s:Session){
   const session=fresh?.uid===s.uid?fresh:s;
   const r=await fetch("/api/owner/status",{
    headers:{Authorization:`Bearer ${session.idToken}`,...ownerDeviceHeaders()},
-   cache:"no-store",
+   cache:"no-store",signal:AbortSignal.timeout(8000),
    credentials:"include"
   });
   if(!r.ok)return false;
@@ -57,12 +58,12 @@ async function profileFor(s:Session){
 }
 
 async function track(s:Session,event:"login"|"register"|"owner_auto"){
- try{await fetch("/api/auth/track",{method:"POST",headers:{Authorization:`Bearer ${s.idToken}`,"Content-Type":"application/json"},body:JSON.stringify({event})})}catch{}
+ try{await fetch("/api/auth/track",{method:"POST",signal:AbortSignal.timeout(8000),headers:{Authorization:`Bearer ${s.idToken}`,"Content-Type":"application/json"},body:JSON.stringify({event})})}catch{}
 }
 
 async function ownerAutoSessionOnce(){
  try{
-  const r=await fetch("/api/owner/session",{cache:"no-store",credentials:"include",headers:ownerDeviceHeaders()});
+  const r=await fetch("/api/owner/session",{cache:"no-store",signal:AbortSignal.timeout(8000),credentials:"include",headers:ownerDeviceHeaders()});
   if(!r.ok)return null;
   const j=await r.json();
   if(typeof j.customToken!=="string")return null;
@@ -88,14 +89,23 @@ function announceSession(){if(typeof window!=="undefined")window.dispatchEvent(n
 export function useCactusByteId(){
  const[user,setUser]=useState<CactusByteUser|null>(null),[profile,setProfile]=useState<CactusByteProfile|null>(null),[entitlements,setEntitlements]=useState<EntitlementRecord[]>([]),[busy,setBusy]=useState(true);
 
+ const[entitlementHealth,setEntitlementHealth]=useState<"Checking"|"Connected"|"Unavailable"|"Sign-in">("Sign-in");
+ const[restoreError,setRestoreError]=useState(false);
+ const entitlementRequest=useRef(0);
  async function refreshEntitlements(){
-  try{const rows=await myEntitlements();setEntitlements(rows);return rows}catch{setEntitlements([]);return[]}
+  const request=++entitlementRequest.current;
+  const session=await getFreshSession();
+  if(request!==entitlementRequest.current)return[];
+  if(!session){setEntitlements([]);setEntitlementHealth("Sign-in");return[]}
+  setEntitlementHealth("Checking");
+  try{const rows=await myEntitlements(session.uid);if(request!==entitlementRequest.current||getSession()?.uid!==session.uid)return[];setEntitlements(rows);setEntitlementHealth("Connected");return rows}catch{if(request===entitlementRequest.current&&getSession()?.uid===session.uid){setEntitlements([]);setEntitlementHealth("Unavailable")}return[]}
  }
 
  async function applyOwnerSession(s:Session){
   const loaded=await profileFor(s);
   setUser({uid:s.uid,email:s.email});
   setProfile(asOwner(loaded));
+  setRestoreError(false);
   await refreshEntitlements();
   announceSession();
  }
@@ -122,24 +132,27 @@ export function useCactusByteId(){
   let alive=true;
   void(async()=>{
    try{
+    if(!firebaseConfigured)return;
     const ownerSession=await restoreTrustedOwner();
     let s=ownerSession;
     if(!s)s=await getFreshSession();
-    if(!alive||!s)return;
+    if(!alive)return;
+    if(!s){if(hasOwnerBackup())setRestoreError(true);return;}
     const loaded=await profileFor(s);
     const owner=Boolean(ownerSession)||await ownerVerified(s);
     if(!alive)return;
     setUser({uid:s.uid,email:s.email});
     setProfile(owner?asOwner(loaded):loaded);
+    setRestoreError(false);
     await refreshEntitlements();
     announceSession();
-   }finally{if(alive)setBusy(false)}
+   }catch{if(alive)setRestoreError(true)}finally{if(alive)setBusy(false)}
   })();
   return()=>{alive=false}
  },[]);
 
  useEffect(()=>{
-  const refresh=()=>void syncOwnerRole();
+  const refresh=()=>{if(firebaseConfigured&&!document.hidden)void syncOwnerRole().catch(()=>setRestoreError(true))};
   window.addEventListener("focus",refresh);
   window.addEventListener("pageshow",refresh);
   document.addEventListener("visibilitychange",refresh);
@@ -158,6 +171,7 @@ export function useCactusByteId(){
    const s=await emailLogin(email,password);await track(s,"login");
    const loaded=await profileFor(s);const owner=await ownerVerified(s);if(owner)ownerSessionActive=true;
    setUser({uid:s.uid,email:s.email});setProfile(owner?asOwner(loaded):loaded);
+   setRestoreError(false);
    await refreshEntitlements();announceSession();return{uid:s.uid,email:s.email}
   }finally{setBusy(false)}
  }
@@ -168,13 +182,14 @@ export function useCactusByteId(){
    const s=await emailRegister(email,password);await track(s,"register");
    const loaded=await profileFor(s);const owner=await ownerVerified(s);if(owner)ownerSessionActive=true;
    setUser({uid:s.uid,email:s.email});setProfile(owner?asOwner(loaded):loaded);
+   setRestoreError(false);
    await refreshEntitlements();announceSession();return{uid:s.uid,email:s.email}
   }finally{setBusy(false)}
  }
 
  async function loginWithGoogle(){throw new Error("Google sign-in is configured in Firebase and will be enabled after the email/password security test.")}
- async function logout(){logoutRest();ownerSessionActive=false;setUser(null);setProfile(null);setEntitlements([]);announceSession()}
- function hasEntitlement(appId:string){return entitlements.some(x=>x.appId===appId&&entitlementIsActive(x))}
+ async function logout(){++entitlementRequest.current;logoutRest();ownerSessionActive=false;setUser(null);setProfile(null);setEntitlements([]);setEntitlementHealth("Sign-in");setRestoreError(false);announceSession()}
+ function hasEntitlement(appId:string){return Boolean(user&&getSession()?.uid===user.uid&&entitlements.some(x=>x.userId===user.uid&&x.appId===appId&&entitlementIsActive(x)))}
 
- return{configured:true,user,profile,entitlements,busy,isOwner:ownerSessionActive||hasOwnerBackup()||profile?.role==="owner",hasEntitlement,refreshEntitlements,login,register,loginWithGoogle,logout}
+ return{configured:firebaseConfigured,user,profile,entitlements,busy,entitlementHealth,restoreError,isOwner:ownerSessionActive||hasOwnerBackup()||profile?.role==="owner",hasEntitlement,refreshEntitlements,login,register,loginWithGoogle,logout}
 }
